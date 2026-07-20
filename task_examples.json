@@ -1,0 +1,297 @@
+{
+  "description": "Surgical VLM eval task examples — one representative prompt and media path per task.",
+  "source": "surgical_vlm_test",
+  "tasks": [
+    {
+      "id": 1,
+      "task_key": "triplet_recognition_cholect50",
+      "name": "CholecT50 Triplet Recognition",
+      "summary": "한 장의 수술 이미지를 보고 <instrument, verb, target> triplet으로 답함.",
+      "input_mode": "image",
+      "cli_example": "bash grounding_task.sh triplet_recognition_cholect50 --eval-protocol joint --prompt-mode mcq",
+      "dataset_root": "/home1/irteam/data-vol1/eval/cholect50-challenge-val",
+      "prompt": "What tasks are the instruments accomplishing with the targets in this surgical image? Answer with one triplet per line: <instrument, verb, target>\n\ninstrument: grasper, bipolar, hook, scissors, clipper, irrigator\nverb: aspirate, clip, coagulate, cut, dissect, grasp, irrigate, null-verb, pack, retract\ntarget: abd-wall/cavity, adhesion, blood-vessel, cystic-artery, cystic-duct, cystic-pedicle, cystic-plate, fluid, gallbladder, gut, liver, null-target, omentum, peritoneum, specimen-bag",
+      "media": {
+        "type": "image",
+        "path": "/home1/irteam/data-vol1/eval/cholect50-challenge-val/videos/VID68/000033.png",
+        "video_id": "VID68",
+        "frame_index": 33
+      },
+      "gold_answer": {
+        "format": "triplet",
+        "triplets": [
+          {
+            "instrument": "grasper",
+            "verb": "retract",
+            "target": "gallbladder"
+          }
+        ],
+        "text": "<grasper, retract, gallbladder>"
+      },
+      "metadata": {
+        "phase": "preparation",
+        "n_annotations_in_frame": 1,
+        "n_unique_instruments_in_frame": 1,
+        "note": "이 프레임은 GT annotation이 1개뿐이며 instrument도 grasper 하나만 포함됨."
+      }
+    },
+    {
+      "id": 2,
+      "task_key": "language_grounding_surgical_prompts",
+      "name": "CholecT50 Language Grounding",
+      "summary": "이미지 없이 phase + triplet 일부 필드를 주고 나머지 1개 필드를 맞힘.",
+      "input_mode": "text_only",
+      "cli_example": "bash grounding_task.sh language_grounding_surgical_prompts",
+      "dataset_json": "/home1/irteam/data-vol1/eval/prompts/surgical_prompts.json",
+      "prompt": "During the 'preparation' phase of laparoscopic cholecystectomy, which surgical instrument(s) are used to grasp the gallbladder?\n\nThe available instrument options are: bipolar, clipper, grasper, hook, irrigator, scissors.\nAnswer with one or more instrument(s) from the options above only, as a comma-separated list (at most 3 labels). Do not add explanation.",
+      "media": null,
+      "gold_answer": {
+        "format": "comma_separated_labels",
+        "labels": ["grasper"],
+        "text": "grasper"
+      },
+      "metadata": {
+        "subtype": "pvt_to_instrument",
+        "given_fields": {
+          "phase": "preparation",
+          "verb": "grasp",
+          "target": "gallbladder"
+        },
+        "output_field": "instrument"
+      }
+    },
+    {
+      "id": 3,
+      "task_key": "phase_recognition_cholec80",
+      "name": "Cholec80 Phase Recognition",
+      "summary": "담낭절제술 프레임(단일 이미지)을 보고 수술 7단계(phase) 중 어디인지 맞힘.",
+      "input_mode": "image",
+      "cli_example": "bash grounding_task.sh phase_recognition_cholec80",
+      "dataset_root": "/home1/irteam/data-vol1/surgical/cholec80",
+      "frames_root": "/home1/irteam/data-vol1/eval/cholec80/frames_from_video",
+      "prompt": "In the Cholecystectomy surgical image, what is the current Phase?\nThe available phase options are:\nA. Preparation\nB. Calot Triangle Dissection\nC. Clipping and Cutting\nD. Gallbladder Dissection\nE. Gallbladder Packaging\nF. Cleaning and Coagulation\nG. Gallbladder Retraction",
+      "media": {
+        "type": "image",
+        "path": "/home1/irteam/data-vol1/eval/cholec80/frames_from_video/video01/frame_000587.png",
+        "video_id": "video01",
+        "frame_index": 587,
+        "frame_time_sec": 23.48,
+        "resolution": [854, 480],
+        "extracted_from": {
+          "source_video": "/home1/irteam/data-vol1/surgical/cholec80/videos/video01.mp4",
+          "time_range_sec": [22, 25],
+          "frame_range_25fps": [550, 624],
+          "fps": 25
+        }
+      },
+      "gold_answer": {
+        "format": "mcq_letter",
+        "letter": "B",
+        "phase_id": "calot_triangle_dissection",
+        "phase_display": "Calot Triangle Dissection",
+        "text": "B"
+      },
+      "metadata": {
+        "eval_split": "train",
+        "video_num": 1,
+        "phase_annotation_file": "/home1/irteam/data-vol1/surgical/cholec80/phase_annotations/video01-phase.txt",
+        "phase_in_clip": {
+          "CalotTriangleDissection": 75
+        },
+        "note": "원본 클립 구간(22–25s, frame 550–624 @25fps) 전체가 Calot Triangle Dissection으로 라벨됨. 데모 입력은 이 구간 중앙 프레임(frame 587, t≈23.48s)을 단일 이미지로 추출해 사용함."
+      }
+    },
+    {
+      "id": 4,
+      "task_key": "instrument_localization_endovis17",
+      "name": "EndoVis 2017 Instrument Localization",
+      "summary": "이미지 안에서 특정 수술도구의 bounding box 위치를 찾음.",
+      "input_mode": "image",
+      "cli_example": "bash grounding_task.sh instrument_localization_endovis17 --instrument-taxonomy canonical --bbox-mode filtered_union",
+      "dataset_root": "/home1/irteam/data-vol1/eval/endovis2017",
+      "prompt": "Where is the Vessel Sealer located? Answer the question with just a bounding box.\nFormat: [x_min, y_min, x_max, y_max]\nUse normalized coordinates in [0, 1] relative to the image you see.\nIf the Vessel Sealer is not in the image, answer exactly: not present",
+      "media": {
+        "type": "image",
+        "path": "/home1/irteam/data-vol1/eval/endovis2017/val5/image/seq_5_frame237.bmp",
+        "val_split": "val5",
+        "sequence": "seq_5",
+        "frame_index": 237,
+        "label_mask_path": "/home1/irteam/data-vol1/eval/endovis2017/val5/label/seq_5_frame237.bmp",
+        "gt_bboxes": [
+          {
+            "instrument": "Vessel Sealer",
+            "mask_class_id": 4,
+            "bbox_xyxy_px": [300.0, 5.0, 507.0, 143.0],
+            "bbox_xyxy_norm": [0.5859375, 0.009765625, 0.990234375, 0.279296875],
+            "bbox_xyxy_1000": [585.9, 9.8, 990.2, 279.3]
+          }
+        ]
+      },
+      "gold_answer": {
+        "format": "bbox_xyxy_norm",
+        "instrument": "Vessel Sealer",
+        "instrument_key": "vessel_sealer",
+        "mask_class_id": 4,
+        "bbox_xyxy_px": [300.0, 5.0, 507.0, 143.0],
+        "bbox_xyxy_norm": [0.5859375, 0.009765625, 0.990234375, 0.279296875],
+        "bbox": [585.9, 9.8, 990.2, 279.3],
+        "bbox_space": "0-1000",
+        "text": "[585.9, 9.8, 990.2, 279.3]"
+      },
+      "metadata": {
+        "image_size": [512, 512],
+        "query_instrument": "Vessel Sealer",
+        "n_instruments_in_frame": 1,
+        "bbox_canvas_size": [1000, 1000],
+        "note": "이 프레임은 GT mask에 instrument가 Vessel Sealer 1개만 포함됨. bbox는 label_mask_path의 GT mask(class 4)에서 유도됨(별도 파일 없음). 전체 GT bbox 값은 media.gt_bboxes에 인라인으로 포함됨. gold_answer.bbox / text는 0~1000 좌표계 기준(정규화 [0,1]×1000)이며, 모델 출력이 0~1 또는 0~1000이어도 데모에서 0~1000으로 후처리 후 IoU를 계산함."
+      }
+    },
+    {
+      "id": 5,
+      "task_key": "tissue_instrument_recognition_endovis18",
+      "name": "EndoVis 2018 VQA — Tissue/Instrument Recognition",
+      "summary": "한 프레임에 대해 organ / instrument state / location / tools(instrument recognition) 등 VQA 질문에 답함.",
+      "input_mode": "image",
+      "cli_example": "bash grounding_task.sh tissue_instrument_recognition_endovis18 --instrument-taxonomy canonical",
+      "vqa_root": "/home1/irteam/data-vol1/eval/EndoVis-18-VQA",
+      "images_root": "/home1/irteam/data-vol1/eval/endovis2018",
+      "prompt": "What tools are operating the organ?\n\nAnswer with one or more keywords from the options below. Reply with keywords only, separated by commas — no extra words or labels.\n\nOptions: bipolar, clip-applier, grasper, scissors, stapler, suction, ultrasound-probe",
+      "media": {
+        "type": "image",
+        "path": "/home1/irteam/data-vol1/eval/endovis2018/val/image/seq_10_frame000.bmp",
+        "sequence": "seq_10",
+        "frame_index": 0
+      },
+      "gold_answer": {
+        "format": "comma_separated_keywords",
+        "question_type": "tools",
+        "labels_canonical": ["bipolar", "scissors"],
+        "labels_endovis": ["bipolar_forceps", "monopolar_curved_scissors"],
+        "text": "bipolar, scissors"
+      },
+      "metadata": {
+        "question_type": "tools",
+        "question_template": "What tools are operating the organ?",
+        "instrument_taxonomy": "canonical",
+        "other_question_types_on_same_frame": ["state", "location"],
+        "note": "instrument recognition 질문(Q5). organ 질문(Q1)은 평가에서 제외됨."
+      }
+    },
+    {
+      "id": 6,
+      "task_key": "cvs_evaluation_endoscapes",
+      "name": "Endoscapes CVS Evaluation",
+      "summary": "Critical View of Safety(C1~C3) 기준을 yes/no로 판정.",
+      "input_mode": "image",
+      "cli_example": "bash grounding_task.sh cvs_evaluation_endoscapes",
+      "dataset_root": "/home1/irteam/data-vol1/eval/endoscapes",
+      "prompt": "For this laparoscopic cholecystectomy image, answer yes or no for each Critical View of Safety criterion.\n\nC1. Only two tubular structures connect to the gallbladder.\nC2. Hepatocystic triangle cleared for visibility.\nC3. Lower gallbladder detached from liver bed.\n\nReply with exactly three lines, one answer per line (yes or no only).\nUse this format:\nC1: yes\nC2: no\nC3: no",
+      "media": {
+        "type": "image",
+        "path": "/home1/irteam/data-vol1/eval/endoscapes/test/164_1950.jpg",
+        "video_id": 164,
+        "timestamp_ms": 1950,
+        "file_name": "164_1950.jpg"
+      },
+      "gold_answer": {
+        "format": "cvs_yes_no",
+        "c1": "yes",
+        "c2": "yes",
+        "c3": "no",
+        "text": "C1: yes\nC2: yes\nC3: no"
+      },
+      "metadata": {
+        "eval_protocol": "joint",
+        "criteria": {
+          "C1": "Only two tubular structures connect to the gallbladder.",
+          "C2": "Hepatocystic triangle cleared for visibility.",
+          "C3": "Lower gallbladder detached from liver bed."
+        }
+      }
+    },
+    {
+      "id": 7,
+      "task_key": "action_recognition_sarrarp50",
+      "name": "SAR-RARP50 Action Recognition",
+      "summary": "로봇 전립선절제술 봉합 장면 프레임(단일 이미지)을 보고 needle/suture 관련 동작 7종 중 하나로 분류.",
+      "input_mode": "image",
+      "cli_example": "bash grounding_task.sh action_recognition_sarrarp50",
+      "dataset_root": "/home1/irteam/data-vol1/eval/sarrarp50",
+      "prompt": "What Action related to the needle and suture is the surgeon focusing on right now?\nThe available action options are:\nA. Picking-up the needle\nB. Positioning the needle tip\nC. Pushing the needle through the tissue\nD. Pulling the needle out of the tissue\nE. Tying a knot\nF. Cutting the suture\nG. Returning/dropping the needle\n\nReply with the option letter only (A–G) — no extra words, labels, or punctuation.",
+      "media": {
+        "type": "image",
+        "path": "/home1/irteam/data-vol1/eval/sarrarp50/video_41/frames/000001020.png",
+        "video_id": "video_41",
+        "frame_index": 1020,
+        "reference_time_in_clip_sec": 0.5,
+        "resolution": [1920, 1080],
+        "action_segment": {
+          "action_id": 1,
+          "action_canonical": "a1",
+          "action_display": "Picking-up the needle",
+          "labeled_frame_start": 990,
+          "labeled_frame_end": 1230
+        },
+        "extracted_from": {
+          "source_video": "/home1/irteam/data-vol1/eval/sarrarp50/video_41/video_left.avi",
+          "time_range_sec": [16.5, 20.6],
+          "frame_range_60fps": [990, 1235],
+          "fps": 60
+        }
+      },
+      "gold_answer": {
+        "format": "mcq_letter",
+        "letter": "A",
+        "action_id": 1,
+        "action_canonical": "a1",
+        "action_display": "Picking-up the needle",
+        "text": "A"
+      },
+      "metadata": {
+        "phase": "suturing",
+        "n_action_classes": 7,
+        "reference_frame_action": "Picking-up the needle",
+        "note": "원본 클립은 video_41에서 Picking-up the needle(action_id=1) 구간 전체(frame 990–1230)를 포함. 데모 입력은 클립 0.5s 지점의 reference frame(frame 1020)을 단일 이미지로 사용함. Other 클래스는 보기·정답에서 제외됨."
+      }
+    },
+    {
+      "id": 8,
+      "task_key": "language_grounding_sarrarp50_next_action",
+      "name": "SAR-RARP50 Language Next-Action Planning",
+      "summary": "이미지 없이 지금까지의 동작 history만 보고 다음 동작을 예측.",
+      "input_mode": "text_only",
+      "cli_example": "bash grounding_task.sh language_grounding_sarrarp50_next_action --history-mode all",
+      "dataset_json": "/home1/irteam/data-vol1/eval/prompts/sarrarp50_next_action/sarrarp50_next_action_prompts.json",
+      "prompt": "During radical prostatectomy in the suturing phase, the surgical team has performed the following needle-and-suture actions in order: Picking-up the needle → Positioning the needle tip → Pushing the needle through the tissue → Pulling the needle out of the tissue → Positioning the needle tip → Pushing the needle through the tissue. What is the next action?\n\nThe available action options are:\nA. Picking-up the needle\nB. Positioning the needle tip\nC. Pushing the needle through the tissue\nD. Pulling the needle out of the tissue\nE. Tying a knot\nF. Cutting the suture\nG. Returning/dropping the needle\nReply with the option letter only (A–G). You may also answer with the exact option wording or canonical id (e.g. a3). No explanation.",
+      "media": null,
+      "gold_answer": {
+        "format": "action_name",
+        "letter": "D",
+        "action_id": 4,
+        "action_canonical": "a4",
+        "action_display": "Pulling the needle out of the tissue",
+        "text": "Pulling the needle out of the tissue"
+      },
+      "metadata": {
+        "id": "video_41_seg006_hfull_t0",
+        "video_id": "video_41",
+        "segment_index": 6,
+        "surgery": "radical prostatectomy",
+        "phase": "suturing phase",
+        "history_mode": "full",
+        "history_length": 6,
+        "history_actions": [
+          "Picking-up the needle",
+          "Positioning the needle tip",
+          "Pushing the needle through the tissue",
+          "Pulling the needle out of the tissue",
+          "Positioning the needle tip",
+          "Pushing the needle through the tissue"
+        ],
+        "history_action_ids": [1, 2, 3, 4, 2, 3],
+        "template_id": 0,
+        "note": "history_mode=full: 세그먼트 시작부터 현재까지의 동작 history 전체를 제공(6개). 관련 시퀀스 출처는 action recognition 태스크와 동일한 video_41."
+      }
+    }
+  ]
+}

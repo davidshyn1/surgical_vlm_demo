@@ -183,6 +183,32 @@ def _http_json_post(
     raise last_err or RuntimeError("API request failed")
 
 
+
+
+def _openai_uses_max_completion_tokens(
+    *,
+    model: str,
+    extra: dict[str, Any] | None,
+) -> bool:
+    """GPT-5 / o-series reasoning models reject ``max_tokens`` on Chat Completions."""
+    if extra and "reasoning_effort" in extra:
+        return True
+    model_lower = model.lower()
+    return model_lower.startswith(("gpt-5", "o1", "o3", "o4"))
+
+
+def _openai_apply_max_output_tokens(
+    payload: dict[str, Any],
+    *,
+    model: str,
+    max_tokens: int,
+    extra: dict[str, Any] | None,
+) -> None:
+    if _openai_uses_max_completion_tokens(model=model, extra=extra):
+        payload["max_completion_tokens"] = max_tokens
+    else:
+        payload["max_tokens"] = max_tokens
+
 def _openai_vision_call(
     *,
     model: str,
@@ -210,8 +236,10 @@ def _openai_vision_call(
                 ],
             }
         ],
-        "max_tokens": max_tokens,
     }
+    _openai_apply_max_output_tokens(
+        payload, model=model, max_tokens=max_tokens, extra=extra
+    )
     # reasoning models (reasoning_effort set) reject temperature
     if not (extra and "reasoning_effort" in extra):
         payload["temperature"] = temperature
@@ -287,8 +315,10 @@ def _openai_text_call(
     payload: dict[str, Any] = {
         "model": model,
         "messages": [{"role": "user", "content": prompt}],
-        "max_tokens": max_tokens,
     }
+    _openai_apply_max_output_tokens(
+        payload, model=model, max_tokens=max_tokens, extra=extra
+    )
     if not (extra and "reasoning_effort" in extra):
         payload["temperature"] = temperature
     if extra:

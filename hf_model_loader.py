@@ -195,13 +195,125 @@ def _hf_download_file(
         return None
 
 
+
+
+
+
+def _hf_pretrained_target(model_id: str) -> tuple[str, dict[str, Any]]:
+    """Map ``org/repo/subfolder`` to transformers ``from_pretrained`` args."""
+    local = Path(model_id).expanduser()
+    if local.is_dir():
+        return str(local.resolve()), {}
+
+    repo_id, subfolder = _split_hub_model_id(model_id)
+    if subfolder is None:
+        return repo_id, {}
+    return repo_id, {"subfolder": subfolder}
+
+
+
+def _dense_bundle_dir(
+    model_id: str,
+    *,
+    cache_dir: str,
+    token: str | None,
+) -> Path | None:
+    """Resolve a local dense-checkpoint directory when available."""
+    local = Path(model_id).expanduser()
+    if local.is_dir():
+        return local.resolve()
+
+    repo_id, subfolder = _split_hub_model_id(model_id)
+    if subfolder is None:
+        return None
+
+    cfg_path = _hf_download_file(
+        repo_id,
+        f"{subfolder}/config.json",
+        cache_dir=cache_dir,
+        token=token,
+    )
+    if cfg_path is None or not cfg_path.is_file():
+        return None
+    return cfg_path.parent.resolve()
+
+
+def _disable_sharded_weight_stub(bundle_dir: Path) -> None:
+    """
+    Some HF exports ship both ``model.safetensors.index.json`` and a stub
+    ``model.safetensors`` with zero-sized tensors. Transformers may prefer the
+    stub and then raise size-mismatch errors instead of loading the shards.
+    """
+    index_path = bundle_dir / "model.safetensors.index.json"
+    single_path = bundle_dir / "model.safetensors"
+    disabled_path = bundle_dir / "model.safetensors.stub-disabled"
+    if not index_path.is_file() or not single_path.is_file():
+        return
+    if disabled_path.is_file():
+        return
+    try:
+        from safetensors import safe_open
+
+        with safe_open(str(single_path), framework="pt") as handle:
+            keys = list(handle.keys())
+            if not keys:
+                return
+            if any(handle.get_tensor(key).numel() == 0 for key in keys[:64]):
+                single_path.rename(disabled_path)
+    except Exception:
+        return
+
+
+def _resolve_dense_pretrained_target(
+    model_id: str,
+    *,
+    cache_dir: str,
+    token: str | None,
+) -> tuple[str, dict[str, Any]]:
+    bundle_dir = _dense_bundle_dir(model_id, cache_dir=cache_dir, token=token)
+    if bundle_dir is not None:
+        _disable_sharded_weight_stub(bundle_dir)
+        return str(bundle_dir), {}
+    return _hf_pretrained_target(model_id)
+
+def _hub_dense_bundle_has_config(
+    model_id: str,
+    *,
+    cache_dir: str,
+    token: str | None,
+) -> bool:
+    """Return True when a Hub subfolder looks like a full HF checkpoint."""
+    local = Path(model_id).expanduser()
+    if local.is_dir():
+        return (local / "config.json").is_file()
+
+    repo_id, subfolder = _split_hub_model_id(model_id)
+    if subfolder is None:
+        return False
+
+    cfg_path = _hf_download_file(
+        repo_id,
+        f"{subfolder}/config.json",
+        cache_dir=cache_dir,
+        token=token,
+    )
+    return cfg_path is not None and cfg_path.is_file()
+
+
+_PEFT_LORA_SUBDIR_NAMES = (
+    "qwen_lora",
+    "cosmos_reason2_lora",
+    "internvl35_lora",
+)
+
 def _peft_adapter_subfolder_candidates(subfolder: str | None) -> list[str | None]:
     """Hub-relative subfolders to probe for ``adapter_config.json``."""
     if subfolder is None:
         return [None]
-    if subfolder.endswith("qwen_lora"):
-        return [subfolder]
-    return [subfolder, f"{subfolder}/qwen_lora"]
+    for name in _PEFT_LORA_SUBDIR_NAMES:
+        if subfolder.endswith(name):
+            return [subfolder]
+    return [subfolder, *[f"{subfolder}/{name}" for name in _PEFT_LORA_SUBDIR_NAMES]]
 
 
 def _peft_hub_subfolder_for_adapter(model_id: str, adapter_dir: Path) -> str | None:
@@ -209,8 +321,8 @@ def _peft_hub_subfolder_for_adapter(model_id: str, adapter_dir: Path) -> str | N
     _, subfolder = _split_hub_model_id(model_id)
     if subfolder is None:
         return None
-    if adapter_dir.name == "qwen_lora" and not subfolder.endswith("qwen_lora"):
-        return f"{subfolder}/qwen_lora"
+    if adapter_dir.name in _PEFT_LORA_SUBDIR_NAMES and not subfolder.endswith(adapter_dir.name):
+        return f"{subfolder}/{adapter_dir.name}"
     return subfolder
 
 
@@ -229,9 +341,10 @@ def resolve_peft_adapter_dir(
     if local.is_dir():
         if (local / "adapter_config.json").is_file():
             return local.resolve()
-        qwen_lora = local / "qwen_lora"
-        if (qwen_lora / "adapter_config.json").is_file():
-            return qwen_lora.resolve()
+        for lora_name in _PEFT_LORA_SUBDIR_NAMES:
+            lora_dir = local / lora_name
+            if (lora_dir / "adapter_config.json").is_file():
+                return lora_dir.resolve()
 
     repo_id, subfolder = _split_hub_model_id(model_id)
 
@@ -394,21 +507,42 @@ def _load_processor(
     extra_model_ids: tuple[str, ...] = (),
 ) -> Any | None:
     for mid in (model_id, *extra_model_ids):
+        pretrained_id, pretrained_kw = _resolve_dense_pretrained_target(
+            mid,
+            cache_dir=cache_dir,
+            token=token,
+        )
+        if "qwen3" in mid.lower() or "cosmos" in mid.lower():
+            try:
+                import transformers
+
+                if hasattr(transformers, "Qwen3VLProcessor"):
+                    return transformers.Qwen3VLProcessor.from_pretrained(
+                        pretrained_id,
+                        cache_dir=cache_dir,
+                        trust_remote_code=trust_remote_code,
+                        token=token,
+                        **pretrained_kw,
+                    )
+            except Exception:
+                pass
         try:
             return AutoProcessor.from_pretrained(
-                mid,
+                pretrained_id,
                 cache_dir=cache_dir,
                 trust_remote_code=trust_remote_code,
                 token=token,
+                **pretrained_kw,
             )
         except Exception:
             pass
         try:
             return AutoTokenizer.from_pretrained(
-                mid,
+                pretrained_id,
                 cache_dir=cache_dir,
                 trust_remote_code=trust_remote_code,
                 token=token,
+                **pretrained_kw,
             )
         except Exception:
             pass
@@ -422,7 +556,10 @@ def _build_model_loader_order(model_type: str) -> list[type]:
 
         if hasattr(transformers, "Qwen3VLForConditionalGeneration"):
             loader_order.append(transformers.Qwen3VLForConditionalGeneration)
-        if hasattr(transformers, "Qwen2VLForConditionalGeneration"):
+        # Qwen2-VL has a different vision width; do not fall back for qwen3_vl exports.
+        if "qwen3" not in model_type.lower() and hasattr(
+            transformers, "Qwen2VLForConditionalGeneration"
+        ):
             loader_order.append(transformers.Qwen2VLForConditionalGeneration)
     loader_order.extend(
         [
@@ -461,9 +598,16 @@ def _load_pretrained_model(
             load_kw["torch_dtype"] = dtype
             if device != "auto":
                 load_kw["device_map"] = _device_map_arg(device)
+            elif _is_qwen_vl_model_type(model_type):
+                load_kw["device_map"] = "auto"
             if _is_qwen_vl_model_type(model_type):
                 load_kw["attn_implementation"] = "sdpa"
-            return loader_cls.from_pretrained(model_id, **load_kw)
+            pretrained_id, pretrained_kw = _resolve_dense_pretrained_target(
+                model_id,
+                cache_dir=cache_dir,
+                token=token,
+            )
+            return loader_cls.from_pretrained(pretrained_id, **load_kw, **pretrained_kw)
         except Exception as e:
             last_err = e
     raise RuntimeError(f"Failed to load model {model_id!r}: {last_err}") from last_err
@@ -526,7 +670,7 @@ def load_hf_vlm_peft_adapter(
     model_type = str(getattr(config, "model_type", "") or "")
 
     processor_roots = [str(adapter_dir)]
-    if adapter_dir.name == "qwen_lora":
+    if adapter_dir.name in _PEFT_LORA_SUBDIR_NAMES:
         processor_roots.append(str(adapter_dir.parent))
     processor = _load_processor(
         processor_roots[0],
@@ -658,13 +802,15 @@ def load_hf_vlm(
 
     _, hub_subfolder = _split_hub_model_id(model_id)
     if hub_subfolder is not None and not Path(model_id).expanduser().is_dir():
-        raise FileNotFoundError(
-            f"PEFT adapter not found for {model_id!r} (expected adapter_config.json). "
-            "Standard LoRA checkpoints use the bundle root "
-            "(e.g. .../qwen3vl-4b-surgsigma-lora-ft-v1). "
-            "Dense-vision LoRA checkpoints also work with the bundle root; "
-            "the loader auto-detects qwen_lora/."
-        )
+        if not _hub_dense_bundle_has_config(model_id, cache_dir=cache, token=token):
+            raise FileNotFoundError(
+                f"PEFT adapter not found for {model_id!r} (expected adapter_config.json). "
+                "Standard LoRA checkpoints use the bundle root "
+                "(e.g. .../qwen3vl-4b-surgsigma-lora-ft-v1). "
+                "Dense-vision LoRA checkpoints also work with the bundle root; "
+                "the loader auto-detects qwen_lora/. "
+                "Full dense checkpoints (e.g. ...-hf-export-v2) need config.json in the subfolder."
+            )
 
     _ensure_internvl_deps(model_id)
 
@@ -680,11 +826,13 @@ def load_hf_vlm(
                     "GR00T-H requires the gr00t package (pip install -e ../backend/GR00T-H)."
                 ) from e
 
+    pretrained_id, pretrained_kw = _hf_pretrained_target(model_id)
     config = AutoConfig.from_pretrained(
-        model_id,
+        pretrained_id,
         cache_dir=cache,
         trust_remote_code=trust_remote_code,
         token=token,
+        **pretrained_kw,
     )
     model_type = str(getattr(config, "model_type", "") or "")
 
